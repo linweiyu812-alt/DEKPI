@@ -17,7 +17,7 @@ async function task(download){
  loading=true;setControls();status.textContent='讀取月度 KPI、Group BI 及 GES 彙總...';const current=()=>t===gen&&identity(p,c);
  try{
  const q1=sb.from('monthly_kpi').select('month,center,payload').eq('center',c).gte('month',E.shift(m,py?-23:-12)+'-01').lte('month',m+'-01');
- const q2=sb.from('weekly_group_names').select('group_code,name').eq('center',c).order('group_code');
+ const q2=sb.from('weekly_group_names').select('group_code,name,retired_from').eq('center',c).order('group_code');
  const q3=sb.from('monthly_group_kpi').select('payload').eq('center',c).eq('month',m+'-01').maybeSingle();
  const q4=sb.from('monthly_ges_export').select('month,payload,updated_at').eq('center',c).gte('month',E.shift(m,py?-23:-12)+'-01').lte('month',m+'-01');
  const q5=p.role==='op'?sb.from('monthly_kpi').select('payload').eq('center','Total').eq('month',m+'-01').maybeSingle():Promise.resolve({data:{payload:marketMonth(m)}});
@@ -37,7 +37,7 @@ check.onclick=()=>task(false);run.onclick=()=>task(true);
 function fmt(v,t){return v===null||v===undefined||v===''?'':t==='p'?(Number(v)*100).toFixed(2)+'%':Number(v).toLocaleString('en-US',{maximumFractionDigits:t==='d'?2:0});}
 function appendRow(tbl,vals,h=false){const row=document.createElement('tr');for(const v of vals){const c=document.createElement(h?'th':'td');c.textContent=v??'';row.append(c);}tbl.append(row);}
 async function renderGroup(){const t=++groupGen,p=currentProfile,c=$('gxCenter').value,m=$('dashMonth').value,tbl=$('gxTable');tbl.replaceChildren();$('gxStatus').textContent='';if(!p||!sb||!c||!m||!identity(p,c))return;$('gxStatus').textContent='讀取 Group BI...';try{
- const [{data,error},groupNames]=await Promise.all([sb.from('monthly_group_kpi').select('payload,updated_at').eq('center',c).eq('month',m+'-01').maybeSingle(),sb.from('weekly_group_names').select('group_code,name').eq('center',c)]);if(t!==groupGen||!identity(p,c))return;if(error)throw error;if(!data){$('gxStatus').textContent='本月尚未匯入 Group BI。';return;}
+ const [{data,error},groupNames]=await Promise.all([sb.from('monthly_group_kpi').select('payload,updated_at').eq('center',c).eq('month',m+'-01').maybeSingle(),sb.from('weekly_group_names').select('group_code,name,retired_from').eq('center',c)]);if(t!==groupGen||!identity(p,c))return;if(error)throw error;if(!data){$('gxStatus').textContent='本月尚未匯入 Group BI。';return;}
  appendRow(tbl,['Group','Sales（不含FA）','總TC','自送TC','第三方TC','第三方%','外送工時','TPLH','SSSG','SSTG','D7','BI D25'],true);const body=[...data.payload].sort((x,y)=>x.group==='Total'?1:y.group==='Total'?-1:String(x.group).localeCompare(String(y.group)));for(const x of body)appendRow(tbl,[x.group==='Total'?'中心總計':E.groupLabel(x.group,groupNames.data||[]),fmt(x.deliverySales),fmt(x.deliveryTC),fmt(x.ownTC),fmt(x.thirdTC),fmt(x.third,'p'),'',x.group==='Total'?fmt(x.tplh,'d'):'',fmt(x.sssg,'p'),fmt(x.sstg,'p'),fmt(x.d7,'p'),fmt(x.d25,'p')]);$('gxStatus').textContent=c+' '+m+'｜Group 工時目前未驗證，留白。Total TPLH 為 BI 中心總 TPLH。'+(groupNames.error?' Group 中文名稱資料讀取失敗。':'');
  }catch(e){if(t===groupGen)$('gxStatus').textContent='Group BI 資料讀取失敗。';}}
 $('gxCenter').onchange=renderGroup;$('dashMonth').addEventListener('change',renderGroup);document.querySelector('[data-page="dashboard"]').addEventListener('click',()=>setTimeout(renderGroup,0));

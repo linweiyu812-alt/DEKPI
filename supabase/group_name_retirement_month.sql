@@ -1,0 +1,1 @@
+alter table public.weekly_group_names add column if not exists retired_from date check (retired_from is null or extract(day from retired_from)=1);

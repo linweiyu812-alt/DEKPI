@@ -24,7 +24,7 @@ function makeModel(records,month,center,names,groupRows,gesRows,market,includePY
  const get=m=>norm({...records.find(x=>x.center===center&&String(x.month).slice(0,7)===m)?.payload,...snap.get(m)});
  const a=get(shift(month,-1)),b=get(month),py=get(shift(month,-12)),sheets=[],charts=[],warnings=[];
  const groups=(groupRows||[]).filter(g=>g.group!=='Total').sort((a,b)=>String(a.group).localeCompare(String(b.group),'en'));
- const groupList=[...new Set([...groups.map(g=>g.group),...names.map(x=>x.group_code)])].filter(g=>!(center==='台北'&&g==='F'&&month>='2026-11'&&!groups.some(x=>x.group==='F'))).sort();
+ const groupList=[...new Set([...groups.map(g=>g.group),...names.filter(n=>!n.retired_from||month<String(n.retired_from).slice(0,7)).map(x=>x.group_code)])].sort();
  const groupTotal=(groupRows||[]).find(g=>g.group==='Total');
  function compare(name,title,headers,keys,types,notes=[],calc={}){
   const data=[a,b].map((r,i)=>[label(i?'本月':'上月'),...keys.map((k,j)=>calc[j]?calc[j](r,i+6):cell(num(r[k]),types[j]))]);
