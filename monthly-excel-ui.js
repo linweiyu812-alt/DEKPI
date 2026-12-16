@@ -27,7 +27,7 @@ async function task(download){
  const model=E.makeModel(r.data,m,c,n.data||[],g.data?.payload||[],ges.data||[],market.data?.payload||{},py);
  const msg=c+' '+m+'｜9 個主表活頁、'+model.charts.length+' / 20 項可用附件\nGroup BI：'+model.groupCount+' 組\nGES 同步快照：'+(model.gesSnapshot||'未同步；使用 DEKPI 已有欄位')+'\n'+model.warnings.join('\n')+(g.error||ges.error?'\n部分獨立資料讀取失敗，留空或採原有月度資料。':'')+'\n未驗證或缺少的數值留白；黃底為可補欄位。';
  status.textContent=msg;if(!download)return;
- const [zip,style]=await Promise.all([zipLib(),fetch('monthly-excel-styles.xml?v=20261216',{cache:'no-cache'})]);if(!style.ok)throw Error('表格樣式讀取失敗');if(!current())return;
+ const [zip,style]=await Promise.all([zipLib(),fetch('monthly-excel-styles.xml?v=20261216-center',{cache:'no-cache'})]);if(!style.ok)throw Error('表格樣式讀取失敗');if(!current())return;
  const bytes=await E.build(model,await style.text(),zip);if(!current())return;
  const url=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})),a=document.createElement('a');a.href=url;a.download=c+'_'+m+'_月報資料包.xlsx';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);status.textContent='已下載 Excel 資料包。\n'+msg;
  }catch(e){if(current())status.textContent='匯出失敗：'+e.message;}
