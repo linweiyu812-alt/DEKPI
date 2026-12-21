@@ -39,7 +39,7 @@ textarea[readonly]{background:#f3f4f6;color:#555}
 <button class="btn primary" id="loginBtn">登入</button><div id="loginError" role="alert" style="display:none;grid-column:1/-1;color:#b91c1c;background:#fef2f2;padding:12px;border-radius:8px;white-space:normal"></div><button class="btn" id="logoutBtn">登出</button>
 </div></div></div>
 <div id="appShell" style="display:none"><nav class="tabs dekpi-nav" aria-label="功能選單">
-<div class="nav-group"><div class="nav-heading"><span class="nav-icon" aria-hidden="true">▦</span>數據分析</div><div class="nav-items"><button class="tab active" data-page="dashboard">KPI Dashboard</button><button class="tab" data-page="trend">月趨勢</button><a class="nav-link" href="https://wei80090770-ship-it.github.io/delivery-op/" target="_blank" rel="noopener noreferrer" aria-label="TPLH 分析（在新分頁開啟）">TPLH 分析 <span aria-hidden="true">↗</span></a><a class="nav-link" href="https://wei80090770-ship-it.github.io/kfc-ges-dashboard/" target="_blank" rel="noopener noreferrer">GES 顧客體驗分析 ↗</a></div></div>
+<div class="nav-group"><div class="nav-heading"><span class="nav-icon" aria-hidden="true">▦</span>數據分析</div><div class="nav-items"><button class="tab active" data-page="dashboard">KPI Dashboard</button><button class="tab" data-page="trend">月趨勢</button><a id="tplhSsoLink" class="nav-link" href="https://wei80090770-ship-it.github.io/delivery-op/" target="_blank" rel="noopener noreferrer" aria-label="TPLH 分析（在新分頁開啟）">TPLH 分析 <span aria-hidden="true">↗</span></a><a class="nav-link" href="https://wei80090770-ship-it.github.io/kfc-ges-dashboard/" target="_blank" rel="noopener noreferrer">GES 顧客體驗分析 ↗</a></div></div>
 <div class="nav-group"><div class="nav-heading"><span class="nav-icon" aria-hidden="true">▤</span>週報與月報</div><div class="nav-items"><button data-page="weeklylog" class="tab">週誌</button><button data-page="monthlyreport" class="tab">月報</button><button class="tab op-only-control" data-page="opmarket" style="display:none">OP全市場週／月報</button><button data-page="reportguide" class="tab">填報說明</button><button class="tab" data-page="monthlyexport">Excel 資料下載</button></div></div>
 <div class="nav-group"><div class="nav-heading"><span class="nav-icon" aria-hidden="true">◎</span>營運追蹤</div><div class="nav-items"><button data-page="recruitment" class="tab">招募管理總覽</button><a class="nav-link" href="https://linyu79813-hue.github.io/DE-Manpower/" target="_blank" rel="noopener noreferrer">外送人力盤點 ↗</a><button data-page="dispatchfeedback" class="tab">自動派單回饋</button><button data-page="accidents" class="tab">車禍追蹤</button><button data-page="marketing" class="tab">行銷活動</button><button data-page="holidaycompare" class="tab">國定假日對照</button></div></div>
 <div class="nav-group"><div class="nav-heading"><span class="nav-icon" aria-hidden="true">⚙</span>管理與設定</div><div class="nav-items"><button class="tab op-only-control" data-page="weeklystatus" id="wkStatusTab">提交總覽</button><button class="op-only-control" data-page="weeklystatus" id="mrStatusTab" hidden="">月報提交總覽</button><button class="tab" data-page="admin">系統管理</button></div></div>
@@ -584,6 +584,39 @@ document.getElementById('loginBtn').onclick=async()=>{
   }catch(e){console.error('DEKPI login:',e);showLoginError('登入失敗：'+authErrorMessage(e));}
   finally{btn.disabled=false;btn.textContent='登入';}
 };
+
+/* DEKPI -> TPLH: one-time SSO ticket only; no account credentials or tokens in URLs. */
+(()=>{
+ const link=document.getElementById('tplhSsoLink');
+ const targetOrigin='https://wei80090770-ship-it.github.io';
+ const endpoint='https://dttqrfofmlacdewwzhme.supabase.co/functions/v1/dekpi-sso';
+ link.addEventListener('click',e=>{
+  if(e.defaultPrevented||e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||!currentProfile||!sb)return;
+  e.preventDefault();
+  let child=null, consumed=false, timeout;
+  const cleanup=()=>{clearTimeout(timeout);window.removeEventListener('message',ready);};
+  async function ready(ev){
+   if(consumed||ev.origin!==targetOrigin||ev.source!==child||ev.data?.type!=='TPLH_SSO_READY'||typeof ev.data.nonce!=='string'||!(/^[a-f0-9]{32}$/).test(ev.data.nonce))return;
+   consumed=true;cleanup();const nonce=ev.data.nonce;
+   const send=payload=>{if(child&&!child.closed)child.postMessage({type:'DEKPI_SSO_RESULT',nonce,...payload},targetOrigin);};
+   const ctrl=new AbortController(), timer=setTimeout(()=>ctrl.abort(),12000);
+   try{
+    const {data:{session},error}=await sb.auth.getSession();
+    if(error||!session||session.user.id!==currentProfile?._authId){send({error:'sign_in_required'});return;}
+    const res=await fetch(endpoint,{method:'POST',headers:{'Authorization':'Bearer '+session.access_token,'Content-Type':'application/json'},body:'{}',signal:ctrl.signal,cache:'no-store',credentials:'omit'});
+    const result=await res.json();
+    if(!res.ok||typeof result.ticket!=='string'){send({error:result.error||'temporarily_unavailable'});return;}
+    send({ticket:result.ticket});
+   }catch{send({error:'temporarily_unavailable'});}
+   finally{clearTimeout(timer);}
+  }
+  window.addEventListener('message',ready);
+  child=window.open(link.href+'?sso=dekpi','_blank');
+  if(!child){cleanup();window.location.assign(link.href);return;}
+  timeout=setTimeout(cleanup,22000);
+ });
+})();
+
 document.getElementById('logoutBtn').onclick=async()=>{if(sb)await sb.auth.signOut();currentProfile=null;document.getElementById('authStatus').textContent='未登入';applyRoleUI()};
 setTimeout(async()=>{try{initSb();await refreshAuth();if(currentProfile)await loadSupabaseData()}catch(e){console.error('DEKPI initialization:',e);showLoginError('初始化失敗：'+authErrorMessage(e))}},0);
 
