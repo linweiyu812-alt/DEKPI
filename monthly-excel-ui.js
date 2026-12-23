@@ -11,20 +11,31 @@ window.addEventListener('dekpi-profile-changed',sync);month.addEventListener('ch
 let zipPromise;
 function zipLib(){if(window.JSZip)return Promise.resolve(window.JSZip);if(!zipPromise)zipPromise=new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js';s.onload=()=>window.JSZip?resolve(window.JSZip):reject(Error('JSZip 未載入'));s.onerror=()=>reject(Error('匯出元件無法載入，請確認網路'));document.head.append(s);}).catch(e=>{zipPromise=null;throw e;});return zipPromise;}
 function identity(p,c){return currentProfile===p&&(p.role==='op'||p.center===c);}
+async function loadStaffing(p,c,m){
+ const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),20000);
+ try{
+  const {data:{session},error}=await sb.auth.getSession();
+  if(error||!session||session.user.id!==p._authId||!identity(p,c))throw Error('登入身分已變更');
+  const response=await fetch('https://dttqrfofmlacdewwzhme.supabase.co/functions/v1/dekpi-monthly-staffing',{method:'POST',headers:{Authorization:'Bearer '+session.access_token,'Content-Type':'application/json'},body:JSON.stringify({center:c,month:m}),signal:ctrl.signal,cache:'no-store',credentials:'omit'});
+  const result=await response.json();if(!response.ok||result.center!==c||result.month!==m||!Array.isArray(result.rows))throw Error('人力資料讀取失敗');
+  return {rows:result.rows,error:false};
+ }catch(e){return {rows:[],error:true};}finally{clearTimeout(timer);}
+}
 async function task(download){
  if(loading||!currentProfile||!sb)return;const p=currentProfile,c=center.value,m=month.value,t=++gen,py=$('mxPY').checked;
  if(!/^\d{4}-\d{2}$/.test(m)||!E.centers.includes(c)||!identity(p,c))return;
- loading=true;setControls();status.textContent='讀取月度 KPI、Group BI 及 GES 彙總...';const current=()=>t===gen&&identity(p,c);
+ loading=true;setControls();status.textContent='讀取月度 KPI、Group BI、餐期 TC 及 GES 彙總...';const current=()=>t===gen&&identity(p,c);
  try{
  const q1=sb.from('monthly_kpi').select('month,center,payload').eq('center',c).gte('month',E.shift(m,py?-23:-12)+'-01').lte('month',m+'-01');
  const q2=sb.from('weekly_group_names').select('group_code,name,retired_from').eq('center',c).order('group_code');
  const q3=sb.from('monthly_group_kpi').select('payload').eq('center',c).eq('month',m+'-01').maybeSingle();
  const q4=sb.from('monthly_ges_export').select('month,payload,updated_at').eq('center',c).gte('month',E.shift(m,py?-23:-12)+'-01').lte('month',m+'-01');
  const q5=p.role==='op'?sb.from('monthly_kpi').select('payload').eq('center','Total').eq('month',m+'-01').maybeSingle():Promise.resolve({data:{payload:marketMonth(m)}});
- const [r,n,g,ges,market]=await Promise.all([q1,q2,q3,q4,q5]);if(!current())return;
+ const [r,n,g,ges,market,staff]=await Promise.all([q1,q2,q3,q4,q5,loadStaffing(p,c,m)]);if(!current())return;
  if(r.error||n.error||market.error)throw Error('DEKPI 月度資料讀取失敗，請確認登入及連線。');
  if(!(r.data||[]).some(x=>String(x.month).slice(0,7)===m))throw Error('本月尚未匯入 DEKPI 月度 KPI。');
- const model=E.makeModel(r.data,m,c,n.data||[],g.data?.payload||[],ges.data||[],market.data?.payload||{},py);
+ const model=E.makeModel(r.data,m,c,n.data||[],g.data?.payload||[],ges.data||[],market.data?.payload||{},py,staff.rows);
+ if(staff.error)model.warnings.push('外送人力效率分析連線失敗；請確認帳號連結或稍後再試。');else if(staff.rows.length)model.warnings.push('P3/P4 已帶入餐期日均 TC；採計天數及資料範圍見活頁。');
  const msg=c+' '+m+'｜9 個主表活頁、'+model.charts.length+' / 20 項可用附件\nGroup BI：'+model.groupCount+' 組\nGES 同步快照：'+(model.gesSnapshot||'未同步；使用 DEKPI 已有欄位')+'\n'+model.warnings.join('\n')+(g.error||ges.error?'\n部分獨立資料讀取失敗，留空或採原有月度資料。':'')+'\n未驗證或缺少的數值留白；黃底為可補欄位。';
  status.textContent=msg;if(!download)return;
  const [zip,style]=await Promise.all([zipLib(),fetch('monthly-excel-styles.xml?v=20261216-center',{cache:'no-cache'})]);if(!style.ok)throw Error('表格樣式讀取失敗');if(!current())return;
