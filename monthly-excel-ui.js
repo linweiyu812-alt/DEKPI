@@ -33,8 +33,7 @@ async function task(download){
  const q5=p.role==='op'?sb.from('monthly_kpi').select('payload').eq('center','Total').eq('month',m+'-01').maybeSingle():Promise.resolve({data:{payload:marketMonth(m)}});
  const [r,n,g,ges,market,staff]=await Promise.all([q1,q2,q3,q4,q5,loadStaffing(p,c,m)]);if(!current())return;
  if(r.error||n.error||market.error)throw Error('DEKPI 月度資料讀取失敗，請確認登入及連線。');
- if(!(r.data||[]).some(x=>String(x.month).slice(0,7)===m))throw Error('本月尚未匯入 DEKPI 月度 KPI。');
- const model=E.makeModel(r.data,m,c,n.data||[],g.data?.payload||[],ges.data||[],market.data?.payload||{},py,staff.rows);
+ const model=E.makeModel(r.data||[],m,c,n.data||[],g.data?.payload||[],ges.data||[],market.data?.payload||{},py,staff.rows);
  if(staff.error)model.warnings.push('外送人力效率分析連線失敗；請確認帳號連結或稍後再試。');else if(staff.rows.length)model.warnings.push('P3/P4 已帶入餐期日均 TC；採計天數及資料範圍見活頁。');
  const msg=c+' '+m+'｜9 個主表活頁、'+model.charts.length+' / 20 項可用附件\nGroup BI：'+model.groupCount+' 組\nGES 同步快照：'+(model.gesSnapshot||'未同步；使用 DEKPI 已有欄位')+'\n'+model.warnings.join('\n')+(g.error||ges.error?'\n部分獨立資料讀取失敗，留空或採原有月度資料。':'')+'\n未驗證或缺少的數值留白；黃底為可補欄位。';
  status.textContent=msg;if(!download)return;
