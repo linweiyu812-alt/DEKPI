@@ -19,7 +19,7 @@ const ratio=(a,b,value)=>form('IF(AND(COUNT('+a+','+b+')=2,'+b+'>0),'+a+'/'+b+',
 function sheet(name,title,headers,body,notes=[]){return {name,title,headers,body,notes};}
 const norm=(x={})=>{const z={...x};z.staffRate=div(z.actualHeadcount,z.targetHeadcount);z.staffRateAdj=div(diff(z.actualHeadcount,z.lowHourHeadcount),z.targetHeadcount);if(z.staffRateAdj!==null)z.staffRateAdj=Math.max(0,z.staffRateAdj);z.thirdTC=diff(z.deliveryTC,z.ownTC);z.third=div(z.thirdTC,z.deliveryTC);return z;};
 function groupLabel(code,names=[]){const name=String(names.find(x=>String(x.group_code)===String(code))?.name||'').trim();return name?String(code)+' '+name:String(code);}
-function makeModel(records,month,center,names,groupRows,gesRows,market,includePY=false){
+function makeModel(records,month,center,names,groupRows,gesRows,market,includePY=false,staffingRows=[]){
  const snap=new Map(gesRows.map(x=>[String(x.month).slice(0,7),x.payload]));
  const get=m=>norm({...records.find(x=>x.center===center&&String(x.month).slice(0,7)===m)?.payload,...snap.get(m)});
  const a=get(shift(month,-1)),b=get(month),py=get(shift(month,-12)),sheets=[],charts=[],warnings=[];
@@ -32,10 +32,20 @@ function makeModel(records,month,center,names,groupRows,gesRows,market,includePY
   const x=sheet(name,title,['月份',...headers],data.concat([[label('差異','delta'),...ds]]),notes);sheets.push(x);return x;
  }
  const p2=compare('P2 人員配置','人員配置及招募',['目標人數','在職','新進','離職','低工時','配置率','扣低工時配置率'],['targetHeadcount','actualHeadcount','newHire','resign','lowHourHeadcount','staffRate','staffRateAdj'],[N,N,N,N,N,P,P],['來源：DEKPI 月度 KPI；黃底欄位可自行補充。'],{5:(r,k)=>ratio('C'+k,'B'+k,r.staffRate),6:(r,k)=>form('IF(AND(COUNT(B'+k+',C'+k+',F'+k+')=3,B'+k+'>0),MAX(0,C'+k+'-F'+k+')/B'+k+',"")',r.staffRateAdj,P)});
- for(const [id,title] of [[3,'Group 人力缺口（週間）'],[4,'Group 人力缺口（週末）']]){
-  const body=[],driverRow=7+groupList.length*2;for(const g of groupList)for(const period of ['午餐','晚餐']){const r=body.length+6;body.push([label(groupLabel(g,names)),label(period),cell(null,N),cell(null,N),form('IF(AND(COUNT(D'+r+',$B$'+driverRow+')=2,$B$'+driverRow+'>0),D'+r+'/$B$'+driverRow+',"")',null,D),form('IF(AND(COUNT(E'+r+',$D$'+driverRow+')=2,$D$'+driverRow+'>0),ROUNDUP(E'+r+'/$D$'+driverRow+',0),"")',null,N),cell(null,N),form('IF(COUNT(F'+r+',G'+r+')=2,MAX(0,F'+r+'-G'+r+'),"")',null,N),cell(null,N),cell(null,T)]);}
-  const page=sheet('P'+id+' Group '+(id===3?'週間':'週末'),title,['Group','餐期','平均總TC','自送TC','需求工時','需求人數','可排人數','排班缺口','招募目標','招募對象／時段'],body,['午餐 11:00–13:30／晚餐 17:00–19:30；目標 TPLH 預設 3，可由中心調整；需求人數依餐期長度向上取整。']);page.extra=[[driverRow,[label('餐期目標TPLH'),cell(3,D,'blank'),label('餐期長度（小時）'),cell(2.5,D)]]];sheets.push(page);
+ const staffRows=Array.isArray(staffingRows)?staffingRows:[],staffGroups=[...new Set([...groupList,...staffRows.map(x=>String(x.group))])].filter(g=>!names.some(n=>String(n.group_code)===g&&n.retired_from&&month>=String(n.retired_from).slice(0,7))).sort();
+ const staffIdx=new Map(staffRows.map(x=>[JSON.stringify([String(x.group),x.day_type,x.period]),x]));
+ let staffFilled=0,staffExpected=0;
+ for(const [id,title,dayType] of [[3,'Group 人力缺口（週間）','weekday'],[4,'Group 人力缺口（週末）','weekend']]){
+  const body=[],driverRow=7+staffGroups.length*2,dayCounts=[],firstDates=[],lastDates=[];
+  for(const g of staffGroups)for(const period of ['午餐','晚餐']){
+   const r=body.length+6,x=staffIdx.get(JSON.stringify([g,dayType,period])),days=num(x?.days),totalTC=days>0?num(x?.total_tc):null,ownTC=days>0?num(x?.own_tc):null,valid=totalTC!==null&&ownTC!==null&&ownTC>=0&&totalTC>=ownTC,tc=valid?totalTC:null,own=valid?ownTC:null,hours=valid?own/3:null,people=hours===null?null:Math.ceil(hours/2.5);
+   staffExpected++;if(valid){staffFilled++;dayCounts.push(days);firstDates.push(x.first_date);lastDates.push(x.last_date);}
+   body.push([label(groupLabel(g,names)),label(period),cell(tc,D),cell(own,D),form('IF(AND(COUNT(D'+r+',$B$'+driverRow+')=2,$B$'+driverRow+'>0),D'+r+'/$B$'+driverRow+',"")',hours,D),form('IF(AND(COUNT(E'+r+',$D$'+driverRow+')=2,$D$'+driverRow+'>0),ROUNDUP(E'+r+'/$D$'+driverRow+',0),"")',people,N),cell(null,N),form('IF(COUNT(F'+r+',G'+r+')=2,MAX(0,F'+r+'-G'+r+'),"")',null,N),cell(null,N),cell(null,T),cell(valid?days:null,N)]);
+  }
+  const info=dayCounts.length?'已採計 '+Math.min(...dayCounts)+(Math.min(...dayCounts)!==Math.max(...dayCounts)?'–'+Math.max(...dayCounts):'')+' 天／組別餐期；資料範圍 '+firstDates.sort()[0]+' 至 '+lastDates.sort().at(-1)+'（期間可能缺日）':'無完整餐期資料，TC 留白由中心補充。';
+  const page=sheet('P'+id+' Group '+(id===3?'週間':'週末'),title,['Group','餐期','平均總TC','自送TC','需求工時','需求人數','可排人數','排班缺口','招募目標','招募對象／時段','採計天數'],body,['來源：外送人力效率分析；以原預計送達時間計算，週間為週一至五，週末為週六日。','午餐 11:00–13:30／晚餐 17:00–19:30；僅以 Group 全部現行餐廳及完整餐期資料的日期計算日均。缺漏不當作零。',info,'目標 TPLH 預設 3，可由中心調整；需求人數依餐期長度向上取整。歷史數據依現行 Group 對應。']);page.extra=[[driverRow,[label('餐期目標TPLH'),cell(3,D,'blank'),label('餐期長度（小時）'),cell(2.5,D)]]];sheets.push(page);
  }
+ if(!staffFilled)warnings.push('P3/P4 無完整人力分析餐期資料；TC 留白。');else if(staffFilled<staffExpected)warnings.push('P3/P4 部分 Group 餐期無完整資料，留白。');
  const p5=compare('P5 TPLH','TPLH 與工時效率',['總TC','自送TC','外送工時','管理工時','TPLH'],['deliveryTC','ownTC','externalHours','managementHours','tplh'],[N,N,D,D,D],['來源：DEKPI BI；實際總工時含其他工時，不能直接視為外送工時。']);
  // BI overall TPLH is source fallback, recalculates when both categories of hours are supplied.
  for(let i=0;i<2;i++){const r=i+6,x=[a,b][i];p5.body[i][5]=form('IF(AND(COUNT(C'+r+',D'+r+',E'+r+')=3,SUM(D'+r+':E'+r+')>0),C'+r+'/SUM(D'+r+':E'+r+'),IF(COUNT(B'+(12+i)+')=1,B'+(12+i)+',""))',num(x.tplh),D);}
